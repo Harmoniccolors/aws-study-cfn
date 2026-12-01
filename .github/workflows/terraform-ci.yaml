@@ -1,20 +1,23 @@
+cd /Users/h.c/aws-study-terraform/aws-study-cfn
+git checkout feature/github-actions-cd
+mkdir -p .github/workflows
+
+cat << 'EOF' > .github/workflows/terraform-cd.yaml
 name: Terraform CI/CD
 
 on:
   pull_request:
     branches: [ main ]
     paths:
-      - 'tf/**.tf'
-      - 'tf/tests/**.tftest.hcl'
+      - '**.tf'
+      - 'tests/**.tftest.hcl'
       - '.github/workflows/*.yaml'
   push:
     branches: [ main ]
     paths:
-      - 'tf/**.tf'
-      - 'tf/tests/**.tftest.hcl'
+      - '**.tf'
+      - 'tests/**.tftest.hcl'
       - '.github/workflows/*.yaml'
-
-
 jobs:
   terraform:
     name: Terraform Plan & Apply
@@ -22,13 +25,11 @@ jobs:
     env:
       AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
       AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-      AWS_DEFAULT_REGION: ap-northeast-1 # Secretsに入れる場合は ${{ secrets.AWS_DEFAULT_REGION }}
+      AWS_DEFAULT_REGION: ap-northeast-1
 
-    
-    
     defaults:
       run:
-        working-directory: ./terraform # Terraformコードがあるディレクトリ名に合わせて変更
+        working-directory: .
 
     steps:
       - name: Checkout repository
@@ -54,3 +55,8 @@ jobs:
       - name: Terraform Apply
         if: github.ref == 'refs/heads/main' && github.event_name == 'push'
         run: terraform apply -auto-approve -no-color
+EOF
+
+git add .github/workflows/terraform-cd.yaml
+git commit -m "Fix working-directory to repository root"
+git push
