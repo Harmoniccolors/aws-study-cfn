@@ -1,3 +1,4 @@
+cat << 'EOF' > providers.tf
 terraform {
   required_version = ">= 1.5.0"
 
@@ -10,5 +11,13 @@ terraform {
 }
 
 provider "aws" {
-  region = "ap-northeast-1"
+  region = var.aws_region
+
+  default_tags {
+    tags = {
+      Project   = var.project_name
+      ManagedBy = "Terraform"
+    }
+  }
 }
+EOF
