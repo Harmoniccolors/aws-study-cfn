@@ -56,4 +56,4 @@ jobs:
 
       - name: Terraform destroy
         if: github.ref == 'refs/heads/main' && github.event_name == 'push'
-        run: run: terraform destroy -input=false -auto-approve -no-color
+        run: terraform destroy -input=false -auto-approve -no-color
