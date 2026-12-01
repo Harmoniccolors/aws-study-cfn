@@ -7,20 +7,20 @@ on:
       - '**.tf'
       - 'tests/**.tftest.hcl'
       - '.github/workflows/*.yaml'
-  push:
-    branches: [ main ]
-    paths:
-      - '**.tf'
-      - 'tests/**.tftest.hcl'
-      - '.github/workflows/*.yaml'
+  workflow_dispatch:
+    inputs:
+      confirm_apply:
+        description: 'Type "apply" to execute terraform apply'
+        required: true
+        default: 'plan-only'
 
 env:
   AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
   AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
   AWS_DEFAULT_REGION: ap-northeast-1
   TF_INPUT: "false"
-  TF_VAR_db_password: ${{ secrets.TF_VAR_DB_PASSWORD || 'TempPassw0rd1234!' }}
-  TF_VAR_alert_email: ${{ secrets.TF_VAR_ALERT_EMAIL || 'ci-test@example.com' }}
+  TF_VAR_db_password: ${{ secrets.TF_VAR_DB_PASSWORD }}
+  TF_VAR_alert_email: ${{ secrets.TF_VAR_ALERT_EMAIL }}
 
 jobs:
   terraform:
@@ -45,15 +45,12 @@ jobs:
       - name: Terraform Init
         run: terraform init -input=false
 
-      - name: Unlock stale state lock if any
-        run: terraform force-unlock -force 81dd28f4-612a-2f43-3877-beea5249357d || true
-
       - name: Terraform Validate
         run: terraform validate
 
       - name: Terraform Plan
         run: terraform plan -input=false -no-color
 
-      - name: Terraform destroy
-        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
-        run: terraform destroy -input=false -auto-approve -no-color
+      - name: Terraform Apply (Manual Approval via workflow_dispatch)
+        if: github.event_name == 'workflow_dispatch' && github.event.inputs.confirm_apply == 'apply'
+        run: terraform apply -input=false -auto-approve -no-color
