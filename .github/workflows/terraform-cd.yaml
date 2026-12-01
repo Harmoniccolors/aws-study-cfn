@@ -1,0 +1,59 @@
+name: Terraform CI/CD
+
+on:
+  pull_request:
+    branches: [ main ]
+    paths:
+      - '**.tf'
+      - 'tests/**.tftest.hcl'
+      - '.github/workflows/*.yaml'
+  push:
+    branches: [ main ]
+    paths:
+      - '**.tf'
+      - 'tests/**.tftest.hcl'
+      - '.github/workflows/*.yaml'
+
+env:
+  AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+  AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+  AWS_DEFAULT_REGION: ap-northeast-1
+  TF_INPUT: "false"
+  TF_VAR_db_password: ${{ secrets.TF_VAR_DB_PASSWORD || 'TempPassw0rd1234!' }}
+  TF_VAR_alert_email: ${{ secrets.TF_VAR_ALERT_EMAIL || 'ci-test@example.com' }}
+
+jobs:
+  terraform:
+    name: Terraform Plan & Apply
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: .
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.2
+
+      - name: Terraform Format Check
+        run: terraform fmt -check -recursive
+
+      - name: Terraform Init
+        run: terraform init -input=false
+
+      - name: Unlock stale state lock if any
+        run: terraform force-unlock -force 81dd28f4-612a-2f43-3877-beea5249357d || true
+
+      - name: Terraform Validate
+        run: terraform validate
+
+      - name: Terraform Plan
+        run: terraform plan -input=false -no-color
+
+      - name: Terraform Apply
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        run: terraform apply -input=false -auto-approve -no-color
