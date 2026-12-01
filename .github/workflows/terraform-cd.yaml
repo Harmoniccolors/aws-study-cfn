@@ -18,6 +18,9 @@ env:
   AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
   AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
   AWS_DEFAULT_REGION: ap-northeast-1
+  TF_INPUT: "false"
+  TF_VAR_db_password: ${{ secrets.TF_VAR_DB_PASSWORD || 'TempPassw0rd1234!' }}
+  TF_VAR_alert_email: ${{ secrets.TF_VAR_ALERT_EMAIL || 'ci-test@example.com' }}
 
 jobs:
   terraform:
@@ -40,14 +43,14 @@ jobs:
         run: terraform fmt -check -recursive
 
       - name: Terraform Init
-        run: terraform init
+        run: terraform init -input=false
 
       - name: Terraform Validate
         run: terraform validate
 
       - name: Terraform Plan
-        run: terraform plan -no-color
+        run: terraform plan -input=false -no-color
 
       - name: Terraform Apply
         if: github.ref == 'refs/heads/main' && github.event_name == 'push'
-        run: terraform apply -auto-approve -no-color
+        run: terraform apply -input=false -auto-approve -no-color
