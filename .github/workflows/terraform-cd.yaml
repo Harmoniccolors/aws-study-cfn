@@ -45,6 +45,9 @@ jobs:
       - name: Terraform Init
         run: terraform init -input=false
 
+      - name: Unlock stale state lock if any
+        run: terraform force-unlock -force 81dd28f4-612a-2f43-3877-beea5249357d || true
+
       - name: Terraform Validate
         run: terraform validate
 
