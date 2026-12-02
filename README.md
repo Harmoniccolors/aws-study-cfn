@@ -49,3 +49,25 @@ CloudFormationで設計・構築したMulti-AZ構成をベースに、Terraform�
 ├── rds.tf                     # DBサブネットグループ, RDS (MySQL 8.0) インスタンス
 ├── monitoring.tf              # SNSトピック, メールサブスクリプション, CloudWatchアラーム
 └── terraform.tfvars.example   # 変数設定用のサンプルファイル
+
+## GitHub Actions ワークフローのトリガー設計（`paths` 指定の有無）
+
+本リポジトリの GitHub Actions ワークフローでは、`pull_request` および `push`（`main` ブランチ）のトリガーに `paths` フィルタを設定しています。
+
+### 採用している構成（`paths` あり）
+インフラ定義ファイル（Terraform コード）、テストコード、およびワークフロー定義ファイルが変更された場合のみジョブを実行します。
+
+```yaml
+on:
+  pull_request:
+    branches: [ main ]
+    paths:
+      - 'tf/**.tf'
+      - 'tf/tests/**.tftest.hcl'
+      - '.github/workflows/*.yaml'
+  push:
+    branches: [ main ]
+    paths:
+      - 'tf/**.tf'
+      - 'tf/tests/**.tftest.hcl'
+      - '.github/workflows/*.yaml'
