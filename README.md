@@ -1,7 +1,9 @@
 # AWS 3-Tier Web Architecture with Terraform
 
-Terraformを用いて構築した、AWS上の3層Webインフラストラクチャ（プレゼンテーション層・アプリケーション層・データ層）のコード（IaC）リポジトリです。  
-CloudFormationで設計・構築したMulti-AZ構成をベースに、Terraformによる宣言的なリソース管理・モジュール化しやすいファイル分割・セキュアなネットワーク分離を実装しています。
+Terraform を用いて構築した、AWS 上の 3 層 Web インフラストラクチャ（プレゼンテーション層・アプリケーション層・データ層）の IaC リポジトリです。
+CloudFormation で設計・検証した Multi-AZ 構成をベースに、Terraform による宣言的なリソース管理、責務ごとのファイル分割、セキュアなネットワーク分離、および GitHub Actions を用いた CI/CD ワークフローを実装しています。
+
+前職（製造・物流・リテール現場での 15 年超のオペレーション改善・標準化・定量分析）で培った「属人化の排除」「再現性の担保」「コストと運用のバランス感覚」をインフラ設計・構築にも適用しています。
 
 ---
 
@@ -50,14 +52,6 @@ CloudFormationで設計・構築したMulti-AZ構成をベースに、Terraform�
 ├── monitoring.tf              # SNSトピック, メールサブスクリプション, CloudWatchアラーム
 └── terraform.tfvars.example   # 変数設定用のサンプルファイル
 
-## GitHub Actions ワークフローのトリガー設計（`paths` 指定の有無）
-
-本リポジトリの GitHub Actions ワークフローでは、`pull_request` および `push`（`main` ブランチ）のトリガーに `paths` フィルタを設定しています。
-
-### 採用している構成（`paths` あり）
-インフラ定義ファイル（Terraform コード）、テストコード、およびワークフロー定義ファイルが変更された場合のみジョブを実行します。
-
-```yaml
 on:
   pull_request:
     branches: [ main ]
