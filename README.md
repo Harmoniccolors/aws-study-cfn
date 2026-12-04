@@ -1,8 +1,7 @@
 # AWS High-Availability 3-Tier Infrastructure (IaC & CI/CD)
 
 手作業による環境構築の属人化・ヒューマンエラーを排除し、本番運用を見据えた高可用性・堅牢なセキュリティをコードで再現するAWSインフラ構築プロジェクトです。
-
-前職の物流・製造現場で培った「作業の標準化・ボトルネック解消」の視点をインフラ構築へ応用し、**「誰がいつ実行しても100%同じ環境を数分で再現・破棄できる状態」**を目指して設計・実装しました。
+前職の物流・製造現場で培った「作業の標準化・ボトルネック解消」の視点をインフラ構築へ応用し、**「誰がいつ実行しても100%同じ環境を数分で再現・破棄できる状態」を目指して設計・実装しました。**
 ---
 
 ## 1. アーキテクチャ概要
@@ -36,33 +35,7 @@
        ▼ (Metrics / Status Check)
 [CloudWatch Alarms] ──▶ [SNS Topic] ──▶ [Email Notification]
 
-.
-├── .gitignore                 # .terraform/, *.tfstate, *.tfvars 等の除外設定
-├── README.md                  # 本ドキュメント
-├── variables.tf               # プロジェクト名・CIDR・DB認証情報・通知先等の変数定義
-├── outputs.tf                 # ALBのDNS名・RDSエンドポイントの出力定義
-├── vpc.tf                     # VPC, Public/Private Subnet (2AZ), IGW, NAT Gateway, Route Table
-├── security_group.tf          # ALB用・EC2用・RDS用のセキュリティグループ定義
-├── iam.tf                     # EC2用IAMロール（SSM Session Manager用）とインスタンスプロファイル
-├── ec2.tf                     # Amazon Linux 2023 EC2インスタンスと初期セットアップ（Nginx）
-├── alb.tf                     # ALB, ターゲットグループ, リスナー, ターゲットアタッチメント
-├── rds.tf                     # DBサブネットグループ, RDS (MySQL 8.0) インスタンス
-├── monitoring.tf              # SNSトピック, メールサブスクリプション, CloudWatchアラーム
-└── terraform.tfvars.example   # 変数設定用のサンプルファイル
 
-on:
-  pull_request:
-    branches: [ main ]
-    paths:
-      - 'tf/**.tf'
-      - 'tf/tests/**.tftest.hcl'
-      - '.github/workflows/*.yaml'
-  push:
-    branches: [ main ]
-    paths:
-      - 'tf/**.tf'
-      - 'tf/tests/**.tftest.hcl'
-      - '.github/workflows/*.yaml'
 ### 使用技術・AWSサービス一覧
 | カテゴリ | サービス / ツール | 用途 |
 | :--- | :--- | :--- |
@@ -99,17 +72,20 @@ on:
 
 ---
 ## 3. ディレクトリ構成
-
-```text
 .
-├── .github/
-│   └── workflows/          # GitHub Actions (Lint / Validate / Deploy自動化)
-├── cloudformation/         # CloudFormationテンプレート (ネットワーク/セキュリティ/Compute/DB分割)
-├── terraform/              # Terraformコード (S3リモートバックエンド構成)
-│   ├── environments/
-│   └── modules/
-└── docs/
-    └── architecture.png    # AWSインフラ構成図
+├── .gitignore                 # .terraform/, *.tfstate, *.tfvars 等の除外設定
+├── README.md                  # 本ドキュメント
+├── variables.tf               # プロジェクト名・CIDR・DB認証情報・通知先等の変数定義
+├── outputs.tf                 # ALBのDNS名・RDSエンドポイントの出力定義
+├── vpc.tf                     # VPC, Public/Private Subnet (2AZ), IGW, NAT Gateway, Route Table
+├── security_group.tf          # ALB用・EC2用・RDS用のセキュリティグループ定義
+├── iam.tf                     # EC2用IAMロール（SSM Session Manager用）とインスタンスプロファイル
+├── ec2.tf                     # Amazon Linux 2023 EC2インスタンスと初期セットアップ（Nginx）
+├── alb.tf                     # ALB, ターゲットグループ, リスナー, ターゲットアタッチメント
+├── rds.tf                     # DBサブネットグループ, RDS (MySQL 8.0) インスタンス
+├── monitoring.tf              # SNSトピック, メールサブスクリプション, CloudWatchアラーム
+└── terraform.tfvars.example   # 変数設定用のサンプルファイル
+
 ```
 ## 4. トラブルシューティング・検証で得た知見
 
