@@ -1,0 +1,6 @@
+---
+- name: Configure EC2 web server via role
+  hosts: web
+  become: true
+  roles:
+    - web
