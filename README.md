@@ -99,7 +99,40 @@
    * **対応:** ルートテーブルのルーティング設計（NAT Gateway経由のアウトバウンド経路、またはVPCエンドポイントの配置）とSecurity Groupのアウトバウンドルールを精査し解決しました。
 
 ---
+```yaml
+on:
+  pull_request:
+    branches: [ main ]
+    paths:
+      - 'tf/**.tf'
+      - 'tf/tests/**.tftest.hcl'
+      - '.github/workflows/*.yaml'
+  push:
+    branches: [ main ]
+    paths:
+      - 'tf/**.tf'
+      - 'tf/tests/**.tftest.hcl'
+      - '.github/workflows/*.yaml'
+## Ansible 実行手順
 
+本構成ではセキュリティ確保のため、インベントリに固定IPや秘密鍵パスをハードコーディングせず、**SSHエージェント**・**環境変数**・**追加変数（`-e`）** を使用して実行します。
+
+### 1. エントリーポイント（Playbook）
+- `site.yml`: `web` ロールを呼び出して Nginx のインストール・コンテンツ配置（`template` / `handler`）・サービス起動を行うメイン Playbook です（※旧 `playbook.yml` は `site.yml` へ統合・削除済み）。
+
+### 2. SSHエージェントへの秘密鍵登録
+ローカル端末で SSH エージェントを起動し、EC2 接続用の秘密鍵を登録します。
+
+```bash
+eval "$(ssh-agent -s)"
+ssh-add ~/.ssh/<秘密鍵ファイル名>.pem
+ssh-add -l  # 鍵が登録されていることを確認
+# ドライラン（Checkモード）での事前確認
+ansible-playbook -i inventory/hosts.yml site.yml -e "target_ip=${EC2_PUBLIC_IP}" --check
+
+# 本番適用（1回目：環境構築 / 2回目：changed=0 の冪等性確認）
+ansible-playbook -i inventory/hosts.yml site.yml -e "target_ip=${EC2_PUBLIC_IP}"
 ## 5. 今後の改善予定（Next Steps）
 * **Auto Scaling の導入:** トラフィック増減に応じたEC2インスタンスの自動スケールアウト・イン対応。
 * **コンテナ化（ECS / Fargate）への移行検証:** サーバー管理コストのさらなる削減とデプロイ高速化に向けたアーキテクチャ発展。
+
