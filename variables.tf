@@ -1,3 +1,9 @@
+variable "aws_region" {
+  description = "デプロイ先のAWSリージョン"
+  type        = string
+  default     = "ap-northeast-1"
+}
+
 variable "project_name" {
   description = "リソース名やタグに使うプロジェクト名"
   type        = string
@@ -21,6 +27,31 @@ variable "private_subnet_cidrs" {
   type        = list(string)
   default     = ["10.0.10.0/24", "10.0.11.0/24"]
 }
+
+variable "ec2_instance_type" {
+  description = "Webサーバー用EC2のインスタンスタイプ"
+  type        = string
+  default     = "t3.micro"
+}
+
+variable "db_engine_version" {
+  description = "RDS MySQLのエンジンバージョン"
+  type        = string
+  default     = "8.0"
+}
+
+variable "db_instance_class" {
+  description = "RDSのインスタンスクラス"
+  type        = string
+  default     = "db.t3.micro"
+}
+
+variable "db_allocated_storage" {
+  description = "RDSのストレージ容量（GB）"
+  type        = number
+  default     = 20
+}
+
 variable "db_name" {
   description = "初期作成するデータベース名"
   type        = string
@@ -34,12 +65,13 @@ variable "db_username" {
 }
 
 variable "db_password" {
-  description = "RDSのマスターパスワード（8文字以上の英数字・記号）"
+  description = "RDSのマスターパスワード（CI Secretsまたは環境変数経由で注入）"
   type        = string
   sensitive   = true
 }
 
 variable "alert_email" {
-  description = "CloudWatchアラームの通知先メールアドレス"
+  description = "CloudWatchアラームの通知先メールアドレス（CI Secretsまたは環境変数経由で注入）"
   type        = string
+  sensitive   = true
 }
