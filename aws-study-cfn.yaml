@@ -6,12 +6,6 @@ Parameters:
     Type: String
     Default: admin
     Description: Master username for RDS MySQL
-  DBMasterUserPassword:
-    Type: String
-    NoEcho: true
-    MinLength: 8
-    MaxLength: 41
-    Description: Master password for RDS MySQL (min 8 chars)
   AlertEmailAddress:
     Type: String
     Description: Email address for CloudWatch Alarm notifications
@@ -33,7 +27,7 @@ Resources:
     Properties:
       VpcId: !Ref cfnVPC
       CidrBlock: 10.0.1.0/24
-      AvailabilityZone: ap-northeast-1a
+      AvailabilityZone: !Select [0, !GetAZs '']
       MapPublicIpOnLaunch: true
       Tags:
         - Key: Name
@@ -44,17 +38,18 @@ Resources:
     Properties:
       VpcId: !Ref cfnVPC
       CidrBlock: 10.0.2.0/24
-      AvailabilityZone: ap-northeast-1c
+      AvailabilityZone: !Select [1, !GetAZs '']
       MapPublicIpOnLaunch: true
       Tags:
         - Key: Name
           Value: aws-study-subnet1c
+
   cfnSubnetPrivate1a:
     Type: AWS::EC2::Subnet
     Properties:
       VpcId: !Ref cfnVPC
       CidrBlock: 10.0.11.0/24
-      AvailabilityZone: ap-northeast-1a
+      AvailabilityZone: !Select [0, !GetAZs '']
       Tags:
         - Key: Name
           Value: aws-study-subnet-private-1a
@@ -64,10 +59,11 @@ Resources:
     Properties:
       VpcId: !Ref cfnVPC
       CidrBlock: 10.0.12.0/24
-      AvailabilityZone: ap-northeast-1c
+      AvailabilityZone: !Select [1, !GetAZs '']
       Tags:
         - Key: Name
           Value: aws-study-subnet-private-1c
+
   cfnInternetGateway:
     Type: AWS::EC2::InternetGateway
     Properties:
@@ -123,7 +119,6 @@ Resources:
       SecurityGroupEgress:
         - IpProtocol: -1
           CidrIp: 0.0.0.0/0
-
       Tags:
         - Key: Name
           Value: aws-study-securityGroup-ec2
@@ -138,11 +133,9 @@ Resources:
           FromPort: 3306
           ToPort: 3306
           SourceSecurityGroupId: !Ref cfnSecurityGroupEC2
-
       SecurityGroupEgress:
         - IpProtocol: -1
           CidrIp: 0.0.0.0/0
-
       Tags:
         - Key: Name
           Value: aws-study-securityGroup-rds
@@ -151,7 +144,7 @@ Resources:
     Type: AWS::EC2::SecurityGroup
     Properties:
       GroupDescription: AWS Study ELB
-      VpcId: !Ref cfnVPC 
+      VpcId: !Ref cfnVPC
       SecurityGroupIngress:
         - IpProtocol: tcp
           FromPort: 80
@@ -163,7 +156,7 @@ Resources:
       Tags:
         - Key: Name
           Value: aws-study-securityGroup-elb
-          
+
   # EC2 (Amazon Linux 2023, t3.micro)
   cfnEC2:
     Type: AWS::EC2::Instance
@@ -177,7 +170,6 @@ Resources:
       Monitoring: false
       SecurityGroupIds:
         - !Ref cfnSecurityGroupEC2
-
       Tags:
         - Key: Name
           Value: aws-study-ec2
@@ -186,6 +178,7 @@ Resources:
   cfnRDS:
     Type: AWS::RDS::DBInstance
     DeletionPolicy: Snapshot
+    UpdateReplacePolicy: Snapshot
     Properties:
       AllocatedStorage: 20
       AllowMajorVersionUpgrade: false
@@ -195,7 +188,7 @@ Resources:
       StorageType: gp3
       BackupRetentionPeriod: 1
       MasterUsername: !Ref DBMasterUsername
-      MasterUserPassword: !Ref DBMasterUserPassword
+      ManageMasterUserPassword: true
       PreferredBackupWindow: 15:00-16:00
       PreferredMaintenanceWindow: sun:18:00-sun:19:00
       DBName: awsstudy
@@ -208,7 +201,7 @@ Resources:
       Tags:
         - Key: Name
           Value: aws-study-rds
-      
+
   cfnDBSubnetGroup:
     Type: AWS::RDS::DBSubnetGroup
     Properties:
@@ -219,6 +212,7 @@ Resources:
       Tags:
         - Key: Name
           Value: aws-study-db-subnet-group
+
   # ELB
   cfnELB:
     Type: AWS::ElasticLoadBalancingV2::LoadBalancer
@@ -258,11 +252,9 @@ Resources:
       HealthCheckIntervalSeconds: 10
       Matcher:
         HttpCode: 200
-
       Targets:
         - Id: !Ref cfnEC2
           Port: 8080
-
       Tags:
         - Key: Name
           Value: aws-study-elb-target-group
@@ -275,7 +267,7 @@ Resources:
         - TargetGroupArn: !Ref cfnELBTargetGroup
           Type: forward
       Port: 80
-      Protocol: HTTP 
+      Protocol: HTTP
 
   # ログ保管用 S3バケット (ALBアクセスログ)
   cfnALBLogBucket:
@@ -310,13 +302,13 @@ Resources:
               AWS: arn:aws:iam::582318560864:root
             Action: s3:PutObject
             Resource: !Sub "${cfnALBLogBucket.Arn}/alb-logs/AWSLogs/${AWS::AccountId}/*"
-          
+
   # CloudWatch Logs (アプリケーション/システムログ)
   cfnAppLogGroup:
     Type: AWS::Logs::LogGroup
     Properties:
       LogGroupName: /aws/ec2/aws-study-app
-      RetentionInDays: 14   
+      RetentionInDays: 14
 
   # SNS (アラーム通知先)
   cfnAlertSNSTopic:
@@ -331,7 +323,7 @@ Resources:
       TopicArn: !Ref cfnAlertSNSTopic
       Protocol: email
       Endpoint: !Ref AlertEmailAddress
-  
+
   # CloudWatch Alarms (EC2 / ALB 監視)
   cfnEC2CPUUtilizationAlarm:
     Type: AWS::CloudWatch::Alarm
