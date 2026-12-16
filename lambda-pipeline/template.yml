@@ -1,0 +1,319 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Production-Grade Event-Driven Pipeline (S3 -> arm64 Lambda -> DynamoDB Idempotency -> KMS SQS DLQ -> CloudWatch Alarm & SNS)
+
+Parameters:
+  ProjectName:
+    Type: String
+    Default: prod-s3-pipeline
+    Description: Prefix for all resource names
+  AlertEmail:
+    Type: String
+    Description: Email address for DLQ alert notifications
+
+Resources:
+  # ============================================================================
+  # 1. KMS Encryption (DLQ暗号化用カスタマーマネージドキー)
+  # ============================================================================
+  DlqKmsKey:
+    Type: AWS::KMS::Key
+    Properties:
+      Description: !Sub 'CMK for ${ProjectName} SQS DLQ encryption'
+      EnableKeyRotation: true
+      KeyPolicy:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: EnableRootManagement
+            Effect: Allow
+            Principal:
+              AWS: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:root'
+            Action: kms:*
+            Resource: '*'
+          - Sid: AllowLambdaServiceEncryption
+            Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action:
+              - kms:GenerateDataKey*
+              - kms:Decrypt
+            Resource: '*'
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+
+  DlqKmsAlias:
+    Type: AWS::KMS::Alias
+    Properties:
+      AliasName: !Sub 'alias/${ProjectName}-dlq-key'
+      TargetKeyId: !Ref DlqKmsKey
+
+  # ============================================================================
+  # 2. SQS Dead Letter Queue & TLS Enforcement Policy
+  # ============================================================================
+  LambdaFailureQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub '${ProjectName}-dlq'
+      MessageRetentionPeriod: 1209600 # 14日間保持
+      KmsMasterKeyId: !Ref DlqKmsKey
+      KmsDataKeyReusePeriodSeconds: 300
+
+  LambdaFailureQueuePolicy:
+    Type: AWS::SQS::QueuePolicy
+    Properties:
+      Queues:
+        - !Ref LambdaFailureQueue
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: '*'
+            Action: sqs:*
+            Resource: !GetAtt LambdaFailureQueue.Arn
+            Condition:
+              Bool:
+                aws:SecureTransport: false
+          - Sid: AllowTargetLambdaSendMessage
+            Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sqs:SendMessage
+            Resource: !GetAtt LambdaFailureQueue.Arn
+            Condition:
+              ArnEquals:
+                aws:SourceArn: !Sub 'arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${ProjectName}-func'
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+
+  # ============================================================================
+  # 3. DynamoDB Idempotency Table (二重実行防止・TTL自動削除)
+  # ============================================================================
+  IdempotencyTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub '${ProjectName}-idempotency'
+      BillingMode: PAY_PER_REQUEST # オンデマンド課金（低頻度処理でのコスト最小化）
+      AttributeDefinitions:
+        - AttributeName: event_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: event_id
+          KeyType: HASH
+      TimeToLiveSpecification:
+        AttributeName: expires_at
+        Enabled: true
+      SSESpecification:
+        SSEEnabled: true
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+
+  # ============================================================================
+  # 4. CloudWatch Logs & Least-Privilege IAM Execution Role
+  # ============================================================================
+  LambdaLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${ProjectName}-func'
+      RetentionInDays: 14
+
+  LambdaExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub '${ProjectName}-exec-role'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: !Sub '${ProjectName}-least-privilege-policy'
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              # ログ出力（対象LogGroupのみ）
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/${ProjectName}-func:*'
+              # S3読み取り（入力プレフィックス配下のみ）
+              - Effect: Allow
+                Action:
+                  - s3:GetObject
+                Resource: !Sub 'arn:${AWS::Partition}:s3:::${ProjectName}-input-${AWS::AccountId}/input/*'
+              # DynamoDB冪等性ロック操作（対象テーブルのみ）
+              - Effect: Allow
+                Action:
+                  - dynamodb:PutItem
+                  - dynamodb:UpdateItem
+                  - dynamodb:DeleteItem
+                Resource: !GetAtt IdempotencyTable.Arn
+              # 非同期失敗時のDLQ送信（対象DLQのみ）
+              - Effect: Allow
+                Action:
+                  - sqs:SendMessage
+                Resource: !GetAtt LambdaFailureQueue.Arn
+              # DLQ暗号化用KMSキーの利用許可
+              - Effect: Allow
+                Action:
+                  - kms:GenerateDataKey*
+                  - kms:Decrypt
+                Resource: !GetAtt DlqKmsKey.Arn
+
+  # ============================================================================
+  # 5. Lambda Function (arm64) & Async EventInvokeConfig
+  # ============================================================================
+  ProcessorLambdaFunction:
+    Type: AWS::Lambda::Function
+    DependsOn: LambdaLogGroup
+    Properties:
+      FunctionName: !Sub '${ProjectName}-func'
+      Description: Event-driven S3 processor with DynamoDB idempotency
+      Runtime: python3.12
+      Architectures:
+        - arm64
+      Handler: app.lambda_handler
+      Role: !GetAtt LambdaExecutionRole.Arn
+      MemorySize: 128
+      Timeout: 30
+      Environment:
+        Variables:
+          IDEMPOTENCY_TABLE: !Ref IdempotencyTable
+          IDEMPOTENCY_TTL_SECONDS: '86400' # 24時間重複排除
+      Code: ./src
+
+  LambdaAsyncInvokeConfig:
+    Type: AWS::Lambda::EventInvokeConfig
+    Properties:
+      FunctionName: !Ref ProcessorLambdaFunction
+      Qualifier: $LATEST
+      MaximumRetryAttempts: 2
+      MaximumEventAgeInSeconds: 3600
+      DestinationConfig:
+        OnFailure:
+          Destination: !GetAtt LambdaFailureQueue.Arn
+
+  # ============================================================================
+  # 6. S3 Input Bucket & Event Notification (無限ループ防止フィルター付き)
+  # ============================================================================
+  S3InvokeLambdaPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !GetAtt ProcessorLambdaFunction.Arn
+      Action: lambda:InvokeFunction
+      Principal: s3.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !Sub 'arn:${AWS::Partition}:s3:::${ProjectName}-input-${AWS::AccountId}'
+
+  InputS3Bucket:
+    Type: AWS::S3::Bucket
+    DependsOn: S3InvokeLambdaPermission
+    Properties:
+      BucketName: !Sub '${ProjectName}-input-${AWS::AccountId}'
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      NotificationConfiguration:
+        LambdaConfigurations:
+          - Event: s3:ObjectCreated:*
+            Function: !GetAtt ProcessorLambdaFunction.Arn
+            Filter:
+              S3Key:
+                Rules:
+                  - Name: prefix
+                    Value: input/
+
+  InputS3BucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref InputS3Bucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: '*'
+            Action: s3:*
+            Resource:
+              - !GetAtt InputS3Bucket.Arn
+              - !Sub '${InputS3Bucket.Arn}/*'
+            Condition:
+              Bool:
+                aws:SecureTransport: false
+
+  # ============================================================================
+  # 7. Monitoring & Alerting (CloudWatch Alarm -> Encrypted SNS Topic)
+  # ============================================================================
+  DlqAlertTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub '${ProjectName}-dlq-alert'
+      KmsMasterKeyId: alias/aws/sns
+
+  DlqAlertTopicPolicy:
+    Type: AWS::SNS::TopicPolicy
+    Properties:
+      Topics:
+        - !Ref DlqAlertTopic
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: AllowCloudWatchPublish
+            Effect: Allow
+            Principal:
+              Service: cloudwatch.amazonaws.com
+            Action: sns:Publish
+            Resource: !Ref DlqAlertTopic
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+
+  DlqAlertSubscription:
+    Type: AWS::SNS::Subscription
+    Properties:
+      TopicArn: !Ref DlqAlertTopic
+      Protocol: email
+      Endpoint: !Ref AlertEmail
+
+  DlqNotEmptyAlarm:
+    Type: AWS::CloudWatch::Alarm
+    DependsOn: LambdaFailureQueue
+    Properties:
+      AlarmName: !Sub '${ProjectName}-dlq-alarm'
+      AlarmDescription: !Sub 'Critical: Failed events landed in ${ProjectName}-dlq'
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions:
+        - Name: QueueName
+          Value: !Sub '${ProjectName}-dlq'
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 1
+      DatapointsToAlarm: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref DlqAlertTopic
+
+Outputs:
+  InputBucketName:
+    Description: Upload files to s3://<bucket>/input/ to trigger the pipeline
+    Value: !Ref InputS3Bucket
+  LambdaFunctionName:
+    Description: Deployed Lambda Function Name
+    Value: !Ref ProcessorLambdaFunction
+  DlqUrl:
+    Description: KMS Encrypted SQS Dead Letter Queue URL
+    Value: !Ref LambdaFailureQueue
+  IdempotencyTableName:
+    Description: DynamoDB Table for Duplicate Execution Prevention
+    Value: !Ref IdempotencyTable
