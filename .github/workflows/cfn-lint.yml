@@ -34,12 +34,12 @@ jobs:
       - name: Install cfn-lint
         run: pip install cfn-lint
 
-      - - name: Run cfn-lint
-          run: |
-            cfn-lint \
-              -t "**/*.yml" \
-              -t "**/*.yaml" \
-              --ignore-templates ".github/**" \
-              --ignore-templates "ansible/**" \
-              --ignore-templates "**/packaged-template.yml" \
-              --non-zero-exit-code error
+      - name: Run cfn-lint
+        run: |
+          cfn-lint \
+            -t "**/*.yml" \
+            -t "**/*.yaml" \
+            --ignore-templates ".github/**" \
+            --ignore-templates "ansible/**" \
+            --ignore-templates "**/packaged-template.yml" \
+            --non-zero-exit-code error
