@@ -8,13 +8,13 @@ resource "aws_db_subnet_group" "main" {
   }
 }
 
-# RDSインスタンス（MySQL 8.0の例）
+# RDSインスタンス（MySQL）
 resource "aws_db_instance" "main" {
   identifier        = "${var.project_name}-mysql"
   engine            = "mysql"
-  engine_version    = "8.0"
-  instance_class    = "db.t3.micro"
-  allocated_storage = 20
+  engine_version    = var.db_engine_version
+  instance_class    = var.db_instance_class
+  allocated_storage = var.db_allocated_storage
   storage_type      = "gp3"
 
   db_name  = var.db_name
@@ -27,7 +27,7 @@ resource "aws_db_instance" "main" {
   publicly_accessible = false
   multi_az            = false # 学習・検証コストを抑えるためシングルAZ（本番では true）
 
-  # terraform destroy でスムーズに削除できるようにするための設定（本番では false / true に変更）
+  # terraform destroy でスムーズに削除できるようにするための設定
   skip_final_snapshot = true
   deletion_protection = false
 
