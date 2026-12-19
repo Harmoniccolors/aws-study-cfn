@@ -1,3 +1,4 @@
+cat << 'EOF' > rds.tf
 # DBサブネットグループ（2つのAZのプライベートサブネットを束ねる）
 resource "aws_db_subnet_group" "main" {
   name       = "${var.project_name}-db-subnet-group"
@@ -8,7 +9,7 @@ resource "aws_db_subnet_group" "main" {
   }
 }
 
-# RDSインスタンス（MySQL 8.0の例）
+# RDSインスタンス（MySQL 8.0）
 resource "aws_db_instance" "main" {
   identifier        = "${var.project_name}-mysql"
   engine            = "mysql"
@@ -19,7 +20,12 @@ resource "aws_db_instance" "main" {
 
   db_name  = var.db_name
   username = var.db_username
-  password = var.db_password
+
+  # Credential参照のベストプラクティス:
+  # - 本番運用: manage_master_user_password = true にすることで AWS Secrets Manager にパスワードを自動生成・保管（Terraform state への平文残存を防止）
+  # - 学習/検証: manage_master_user_password = false とし、環境変数 TF_VAR_db_password（sensitive = true）経由で注入
+  manage_master_user_password = var.manage_master_user_password ? true : null
+  password                    = var.manage_master_user_password ? null : var.db_password
 
   db_subnet_group_name   = aws_db_subnet_group.main.name
   vpc_security_group_ids = [aws_security_group.rds.id]
@@ -35,3 +41,4 @@ resource "aws_db_instance" "main" {
     Name = "${var.project_name}-mysql"
   }
 }
+EOF
